@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Red Code: Berlin Escape</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+            background: #1a1a1a;
+        }
+        #gameCanvas {
+            display: block;
+            width: 100%;
+            height: 100vh;
+        }
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: #fff;
+            font-size: 24px;
+            text-shadow: 3px 3px 6px rgba(0,0,0,0.9);
+            z-index: 100;
+            font-weight: bold;
+        }
+        #gameOver, #intro {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.95);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 200;
+            color: #fff;
+        }
+        #intro {
+            background: linear-gradient(180deg, #1a0000 0%, #000000 100%);
+        }
+        .intro-content {
+            max-width: 800px;
+            padding: 40px;
+            text-align: center;
+        }
+        .title {
+            font-size: 64px;
+            font-weight: bold;
+            color: #ff0000;
+            text-shadow: 0 0 20px rgba(255,0,0,0.8);
+            margin-bottom: 10px;
+            letter-spacing: 4px;
+        }
+        .subtitle {
+            font-size: 24px;
+            color: #999;
+            margin-bottom: 40px;
+            font-style: italic;
+        }
+        .story {
+            font-size: 18px;
+            line-height: 1.8;
+            margin-bottom: 30px;
+            text-align: left;
+            color: #ccc;
+        }
+        .cinematic {
+            background: rgba(50, 0, 0, 0.3);
+            padding: 20px;
+            margin: 20px 0;
+            border-left: 4px solid #ff0000;
+            font-style: italic;
+            animation: flicker 0.1s infinite;
+        }
+        @keyframes flicker {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.95; }
+        }
+        .btn {
+            padding: 15px 40px;
+            font-size: 24px;
+            background: #ff0000;
+            color: #fff;
+            border: none;
+            cursor: pointer;
+            font-weight: bold;
+            text-transform: uppercase;
+            box-shadow: 0 0 20px rgba(255,0,0,0.5);
+            transition: all 0.3s;
+            margin: 10px;
+        }
+        .btn:hover {
+            background: #cc0000;
+            box-shadow: 0 0 30px rgba(255,0,0,0.8);
+            transform: scale(1.05);
+        }
+        #gameOver {
+            display: none;
+        }
+        .stat {
+            font-size: 20px;
+            margin: 10px 0;
+            color: #ccc;
+        }
+        .warning {
+            color: #ff0000;
+            font-weight: bold;
+            animation: pulse 1s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        #distance {
+            color: #ffff00;
+        }
+        #score {
+            color: #00ff00;
+        }
+        .controls {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #fff;
+            font-size: 16px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.9);
+            text-align: center;
+            z-index: 100;
+        }
+    </style>
+</head>
+<body>
+    <div id="intro">
+        <div class="intro-content">
+            <div class="title">RED CODE: BERLIN ESCAPE</div>
+            <div class="subtitle">Berlin, March 1944</div>
+            <div class="story">
+                You are Agent Volkov, a Soviet spy operating deep behind enemy lines in Nazi-occupied Berlin. Your mission to gather intelligence has been compromised.
+                <div class="cinematic">
+                    The dimly lit bar explodes in chaos. Gestapo agents burst through the door. Gunfire erupts. Bottles shatter. You fight your way out into the cold Berlin night, but they're right behind you...
+                </div>
+                The entire city is now hunting you. You must run. You must survive. You must escape.
+            </div>
+            <div class="warning">⚠ HIGHLY SENSITIVE HISTORICAL CONTENT ⚠</div>
+            <button class="btn" onclick="startGame()">BEGIN ESCAPE</button>
+            <div class="controls">
+                <div>← → or A/D: Change Lanes | ↑ or W: Jump | ↓ or S: Slide</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="ui">
+        <div>DISTANCE: <span id="distance">0</span>m</div>
+        <div>SCORE: <span id="score">0</span></div>
+        <div>SPEED: <span id="speed">0</span> km/h</div>
+    </div>
+
+    <div id="gameOver">
+        <h1 style="font-size: 72px; color: #ff0000; text-shadow: 0 0 30px rgba(255,0,0,0.8);">CAPTURED</h1>
+        <div class="stat">Distance Escaped: <span id="finalDistance">0</span>m</div>
+        <div class="stat">Final Score: <span id="finalScore">0</span></div>
+        <p style="margin: 30px 0; font-size: 18px; color: #999; font-style: italic;">The Gestapo has caught up with you...</p>
+        <button class="btn" onclick="restartGame()">TRY AGAIN</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        // Audio system
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        let bgMusic;
+        
+        function playSound(freq, duration, type = 'sine') {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.frequency.value = freq;
+            osc.type = type;
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+            osc.start(audioCtx.currentTime);
+            osc.stop(audioCtx.currentTime + duration);
+        }
+
+        function createBackgroundMusic() {
+            const notes = [110, 116, 130, 146, 164, 174, 196, 220];
+            let noteIndex = 0;
+            
+            function playNote() {
+                if (!gameState.isPlaying) return;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.frequency.value = notes[noteIndex % notes.length];
+                osc.type = 'triangle';
+                gain.gain.setValueAtTime(0.03, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.8);
+                osc.start(audioCtx.currentTime);
+                osc.stop(audioCtx.currentTime + 0.8);
+                noteIndex++;
+                if (gameState.isPlaying) {
+                    setTimeout(playNote, 400 - gameState.speed * 2);
+                }
+            }
+            playNote();
+        }
+
+        // Game setup
+        const canvas = document.getElementById('gameCanvas');
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+        // Atmospheric fog
+        scene.fog = new THREE.FogExp2(0x2a1a1a, 0.015);
+        scene.background = new THREE.Color(0x2a1a1a);
+
+        // Lighting
+        const ambientLight = new THREE.AmbientLight(0x4a3a3a, 0.4);
+        scene.add(ambientLight);
+
+        const directionalLight = new THREE.DirectionalLight(0xff8866, 0.6);
+        directionalLight.position.set(5, 10, 5);
+        directionalLight.castShadow = true;
+        scene.add(directionalLight);
+
+        // Flickering red siren light
+        const sirenLight = new THREE.PointLight(0xff0000, 2, 20);
+        sirenLight.position.set(0, 5, -10);
+        scene.add(sirenLight);
+
+        // Game state
+        const gameState = {
+            isPlaying: false,
+            score: 0,
+            distance: 0,
+            speed: 30,
+            lane: 0,
+            isJumping: false,
+            isSliding: false,
+            jumpVelocity: 0,
+            environment: 'street'
+        };
+
+        const lanes = [-3, 0, 3];
+        const keys = {};
+
+        // Player
+        const playerGroup = new THREE.Group();
+        const bodyGeometry = new THREE.BoxGeometry(0.8, 1.6, 0.6);
+        const bodyMaterial = new THREE.MeshLambertMaterial({ color: 0x1a4d2e });
+        const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
+        body.castShadow = true;
+        playerGroup.add(body);
+
+        const headGeometry = new THREE.SphereGeometry(0.4, 16, 16);
+        const headMaterial = new THREE.MeshLambertMaterial({ color: 0xffdbac });
+        const head = new THREE.Mesh(headGeometry, headMaterial);
+        head.position.set(0, 1, 0);
+        head.castShadow = true;
+        playerGroup.add(head);
+
+        playerGroup.position.set(lanes[1], 0.8, 5);
+        scene.add(playerGroup);
+
+        // Camera
+        camera.position.set(0, 4, 12);
+        camera.lookAt(0, 1, 0);
+
+        // Ground segments
+        const groundSegments = [];
+        const segmentLength = 20;
+        const numSegments = 10;
+
+        function createGroundSegment(z, environment) {
+            const group = new THREE.Group();
+            
+            // Base ground
+            const groundGeometry = new THREE.PlaneGeometry(12, segmentLength);
+            let groundMaterial;
+            
+            if (environment === 'street') {
+                groundMaterial = new THREE.MeshLambertMaterial({ color: 0x333333 });
+            } else if (environment === 'metro') {
+                groundMaterial = new THREE.MeshLambertMaterial({ color: 0x1a1a1a });
+            } else {
+                groundMaterial = new THREE.MeshLambertMaterial({ color: 0x4a3a2a });
+            }
+            
+            const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+            ground.rotation.x = -Math.PI / 2;
+            ground.receiveShadow = true;
+            group.add(ground);
+
+            // Lane markers for street
+            if (environment === 'street' && Math.random() > 0.3) {
+                for (let i = -1; i <= 1; i += 2) {
+                    const lineGeometry = new THREE.BoxGeometry(0.1, 0.05, segmentLength);
+                    const lineMaterial = new THREE.MeshLambertMaterial({ color: 0xffff00 });
+                    const line = new THREE.Mesh(lineGeometry, lineMaterial);
+                    line.position.set(i * 1.5, 0.05, 0);
+                    group.add(line);
+                }
+            }
+
+            // Buildings/walls
+            if (Math.random() > 0.3) {
+                for (let side = -1; side <= 1; side += 2) {
+                    const wallHeight = 4 + Math.random() * 4;
+                    const wallGeometry = new THREE.BoxGeometry(1, wallHeight, segmentLength);
+                    let wallColor = environment === 'metro' ? 0x2a2a2a : 0x4a3a3a;
+                    const wallMaterial = new THREE.MeshLambertMaterial({ color: wallColor });
+                    const wall = new THREE.Mesh(wallGeometry, wallMaterial);
+                    wall.position.set(side * 6, wallHeight / 2, 0);
+                    wall.castShadow = true;
+                    wall.receiveShadow = true;
+                    group.add(wall);
+
+                    // Windows with flickering lights
+                    if (environment === 'street' && Math.random() > 0.5) {
+                        for (let i = 0; i < 3; i++) {
+                            const windowGeometry = new THREE.BoxGeometry(0.5, 0.7, 0.1);
+                            const isLit = Math.random() > 0.6;
+                            const windowMaterial = new THREE.MeshBasicMaterial({ 
+                                color: isLit ? 0xffaa00 : 0x1a1a1a 
+                            });
+                            const window = new THREE.Mesh(windowGeometry, windowMaterial);
+                            window.position.set(side * 5.9, 2 + i * 1.5, -5 + i * 5);
+                            group.add(window);
+                        }
+                    }
+                }
+            }
+
+            group.position.z = z;
+            return group;
+        }
+
+        // Initialize ground
+        for (let i = 0; i < numSegments; i++) {
+            const segment = createGroundSegment(-i * segmentLength, gameState.environment);
+            groundSegments.push(segment);
+            scene.add(segment);
+        }
+
+        // Obstacles
+        const obstacles = [];
+
+        function createObstacle(z) {
+            const lane = Math.floor(Math.random() * 3);
+            const type = Math.random();
+            let obstacle;
+
+            if (type < 0.4) {
+                // Barrier
+                const geometry = new THREE.BoxGeometry(1.5, 1.2, 0.8);
+                const material = new THREE.MeshLambertMaterial({ color: 0x8b0000 });
+                obstacle = new THREE.Mesh(geometry, material);
+                obstacle.position.y = 0.6;
+                obstacle.castShadow = true;
+                obstacle.type = 'barrier';
+            } else if (type < 0.7) {
+                // Debris pile
+                const geometry = new THREE.ConeGeometry(0.8, 1.5, 8);
+                const material = new THREE.MeshLambertMaterial({ color: 0x3a3a3a });
+                obstacle = new THREE.Mesh(geometry, material);
+                obstacle.position.y = 0.75;
+                obstacle.rotation.z = Math.PI;
+                obstacle.castShadow = true;
+                obstacle.type = 'debris';
+            } else {
+                // Enemy agent
+                const group = new THREE.Group();
+                const bodyGeo = new THREE.BoxGeometry(0.7, 1.4, 0.5);
+                const bodyMat = new THREE.MeshLambertMaterial({ color: 0x1a1a1a });
+                const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
+                bodyMesh.castShadow = true;
+                group.add(bodyMesh);
+                
+                const headGeo = new THREE.SphereGeometry(0.35, 16, 16);
+                const headMat = new THREE.MeshLambertMaterial({ color: 0xffdbac });
+                const headMesh = new THREE.Mesh(headGeo, headMat);
+                headMesh.position.y = 0.9;
+                headMesh.castShadow = true;
+                group.add(headMesh);
+                
+                obstacle = group;
+                obstacle.position.y = 0.7;
+                obstacle.type = 'agent';
+            }
+
+            obstacle.position.x = lanes[lane];
+            obstacle.position.z = z;
+            obstacles.push(obstacle);
+            scene.add(obstacle);
+        }
+
+        // Power-ups
+        const powerups = [];
+
+        function createPowerup(z) {
+            const lane = Math.floor(Math.random() * 3);
+            const geometry = new THREE.OctahedronGeometry(0.5);
+            const material = new THREE.MeshLambertMaterial({ 
+                color: 0x00ff00,
+                emissive: 0x00ff00,
+                emissiveIntensity: 0.5
+            });
+            const powerup = new THREE.Mesh(geometry, material);
+            powerup.position.set(lanes[lane], 1.5, z);
+            powerup.castShadow = true;
+            powerups.push(powerup);
+            scene.add(powerup);
+        }
+
+        // Spawn initial obstacles and powerups
+        for (let i = 0; i < 15; i++) {
+            createObstacle(-10 - i * 10);
+            if (Math.random() > 0.7) {
+                createPowerup(-15 - i * 12);
+            }
+        }
+
+        // Input
+        document.addEventListener('keydown', (e) => {
+            keys[e.key.toLowerCase()] = true;
+            if (e.key === ' ') e.preventDefault();
+        });
+        document.addEventListener('keyup', (e) => keys[e.key.toLowerCase()] = false);
+
+        // Game functions
+        function startGame() {
+            document.getElementById('intro').style.display = 'none';
+            gameState.isPlaying = true;
+            gameState.score = 0;
+            gameState.distance = 0;
+            gameState.speed = 30;
+            gameState.lane = 1;
+            playerGroup.position.set(lanes[1], 0.8, 5);
+            createBackgroundMusic();
+            playSound(440, 0.1, 'square');
+        }
+
+        function restartGame() {
+            document.getElementById('gameOver').style.display = 'none';
+            
+            // Clear obstacles and powerups
+            obstacles.forEach(obs => scene.remove(obs));
+            obstacles.length = 0;
+            powerups.forEach(pw => scene.remove(pw));
+            powerups.length = 0;
+            
+            // Respawn
+            for (let i = 0; i < 15; i++) {
+                createObstacle(-10 - i * 10);
+                if (Math.random() > 0.7) {
+                    createPowerup(-15 - i * 12);
+                }
+            }
+            
+            startGame();
+        }
+
+        function gameOver() {
+            gameState.isPlaying = false;
+            document.getElementById('finalDistance').textContent = Math.floor(gameState.distance);
+            document.getElementById('finalScore').textContent = gameState.score;
+            document.getElementById('gameOver').style.display = 'flex';
+            playSound(200, 0.5, 'sawtooth');
+            playSound(150, 0.8, 'sawtooth');
+        }
+
+        // Main game loop
+        let lastTime = Date.now();
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            if (!gameState.isPlaying) {
+                renderer.render(scene, camera);
+                return;
+            }
+
+            const currentTime = Date.now();
+            const deltaTime = (currentTime - lastTime) / 1000;
+            lastTime = currentTime;
+
+            // Update distance and speed
+            gameState.distance += gameState.speed * deltaTime;
+            gameState.speed = Math.min(30 + gameState.distance * 0.01, 80);
+            gameState.score = Math.floor(gameState.distance * 10);
+
+            // UI updates
+            document.getElementById('distance').textContent = Math.floor(gameState.distance);
+            document.getElementById('score').textContent = gameState.score;
+            document.getElementById('speed').textContent = Math.floor(gameState.speed);
+
+            // Lane switching
+            if ((keys['arrowleft'] || keys['a']) && gameState.lane > 0) {
+                gameState.lane--;
+                keys['arrowleft'] = false;
+                keys['a'] = false;
+                playSound(800, 0.05);
+            }
+            if ((keys['arrowright'] || keys['d']) && gameState.lane < 2) {
+                gameState.lane++;
+                keys['arrowright'] = false;
+                keys['d'] = false;
+                playSound(800, 0.05);
+            }
+
+            // Smooth lane transition
+            const targetX = lanes[gameState.lane];
+            playerGroup.position.x += (targetX - playerGroup.position.x) * 0.15;
+
+            // Jumping
+            if ((keys['arrowup'] || keys['w'] || keys[' ']) && !gameState.isJumping && !gameState.isSliding) {
+                gameState.isJumping = true;
+                gameState.jumpVelocity = 0.25;
+                playSound(600, 0.1);
+            }
+
+            // Sliding
+            if ((keys['arrowdown'] || keys['s']) && !gameState.isJumping && !gameState.isSliding) {
+                gameState.isSliding = true;
+                playerGroup.scale.y = 0.5;
+                setTimeout(() => {
+                    gameState.isSliding = false;
+                    playerGroup.scale.y = 1;
+                }, 500);
+                playSound(400, 0.1);
+            }
+
+            if (gameState.isJumping) {
+                gameState.jumpVelocity -= 0.015;
+                playerGroup.position.y += gameState.jumpVelocity;
+                if (playerGroup.position.y <= 0.8) {
+                    playerGroup.position.y = 0.8;
+                    gameState.isJumping = false;
+                    gameState.jumpVelocity = 0;
+                }
+            }
+
+            // Move ground
+            groundSegments.forEach(segment => {
+                segment.position.z += gameState.speed * deltaTime;
+                if (segment.position.z > segmentLength) {
+                    segment.position.z -= numSegments * segmentLength;
+                    
+                    // Change environment
+                    if (Math.random() > 0.8) {
+                        const environments = ['street', 'metro', 'factory'];
+                        gameState.environment = environments[Math.floor(Math.random() * environments.length)];
+                    }
+                    
+                    scene.remove(segment);
+                    const newSegment = createGroundSegment(segment.position.z, gameState.environment);
+                    groundSegments[groundSegments.indexOf(segment)] = newSegment;
+                    scene.add(newSegment);
+                }
+            });
+
+            // Move and spawn obstacles
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                const obs = obstacles[i];
+                obs.position.z += gameState.speed * deltaTime;
+
+                // Collision detection
+                const distance = Math.abs(obs.position.z - playerGroup.position.z);
+                const laneMatch = Math.abs(obs.position.x - playerGroup.position.x) < 1;
+                
+                if (distance < 1 && laneMatch) {
+                    if (obs.type === 'barrier' || obs.type === 'debris') {
+                        if (!gameState.isJumping) {
+                            gameOver();
+                            return;
+                        }
+                    } else if (obs.type === 'agent') {
+                        if (!gameState.isSliding && !gameState.isJumping) {
+                            gameOver();
+                            return;
+                        }
+                    }
+                }
+
+                if (obs.position.z > 10) {
+                    scene.remove(obs);
+                    obstacles.splice(i, 1);
+                }
+            }
+
+            // Spawn new obstacles
+            if (obstacles.length < 15) {
+                createObstacle(-100 - Math.random() * 20);
+            }
+
+            // Move and collect powerups
+            for (let i = powerups.length - 1; i >= 0; i--) {
+                const pw = powerups[i];
+                pw.rotation.y += 0.1;
+                pw.position.z += gameState.speed * deltaTime;
+
+                const distance = Math.abs(pw.position.z - playerGroup.position.z);
+                const laneMatch = Math.abs(pw.position.x - playerGroup.position.x) < 1;
+                
+                if (distance < 1.5 && laneMatch) {
+                    scene.remove(pw);
+                    powerups.splice(i, 1);
+                    gameState.score += 500;
+                    playSound(1200, 0.1);
+                    playSound(1600, 0.1);
+                }
+
+                if (pw.position.z > 10) {
+                    scene.remove(pw);
+                    powerups.splice(i, 1);
+                }
+            }
+
+            // Spawn new powerups
+            if (powerups.length < 5 && Math.random() > 0.98) {
+                createPowerup(-100 - Math.random() * 30);
+            }
+
+            // Animate player
+            playerGroup.rotation.z = Math.sin(Date.now() * 0.01) * 0.05;
+
+            // Flickering siren light
+            sirenLight.intensity = 1.5 + Math.sin(Date.now() * 0.01) * 0.5;
+            sirenLight.position.z = playerGroup.position.z - 15;
+
+            renderer.render(scene, camera);
+        }
+
+        // Window resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+    </script>
+</body>
+</html>
